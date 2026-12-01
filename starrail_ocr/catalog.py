@@ -9,6 +9,7 @@ from typing import Dict, List, Optional
 
 from rapidfuzz import fuzz, process
 
+from .hub_core import get_shared_data_json
 from .ocr_engine import clean_item_name
 
 DEFAULT_CATALOG_PATH = Path(__file__).resolve().parent.parent / "data" / "items_catalog.json"
@@ -66,7 +67,13 @@ class MaterialCatalog:
                         sub_type=str(info.get("subType", info.get("sub_type", ""))),
                     )
 
-        # 若指定了 StarRail-MagicData 的 web/data.json，则覆盖/增量合并
+        # 若未显式指定 data.json，优先探测 StarRailHub 共享目录 <dataRoot>/data/data.json
+        if not magicdata_data_json:
+            shared = get_shared_data_json()
+            if shared is not None:
+                magicdata_data_json = shared
+
+        # 若指定或探测到 StarRail-MagicData 的 data.json，则覆盖/增量合并
         if magicdata_data_json:
             p = Path(magicdata_data_json)
             if p.is_file():

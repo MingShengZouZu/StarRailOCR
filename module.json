@@ -1,0 +1,27 @@
+{
+  "id": "ocr",
+  "name": "星穹背包与体力扫描",
+  "version": "0.2.0",
+  "description": "《崩坏：星穹铁道》全自动离线背包养成材料与开拓力/燃料识别工具：独立桌面引导界面，支持 StarRailHub 共享库存原子写入及 MagicData / Calc 实时联动。",
+  "repo": "MingShengZouZu/StarRailOCR",
+  "type": "standalone-app",
+  "launcher": "ocr_app.py",
+  "exe": "StarRail-OCR.exe",
+  "port": 8733,
+  "provides": [
+    "inventory.scan",
+    "stamina.scan"
+  ],
+  "optional": [
+    "core-data"
+  ],
+  "entry": {
+    "html": "web/index.html",
+    "css": [
+      "web/style.css"
+    ],
+    "js": [
+      "web/app.js"
+    ]
+  }
+}

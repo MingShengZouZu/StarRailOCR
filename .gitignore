@@ -8,6 +8,10 @@ config.json
 venv/
 dist/
 build/
+_internal/
+*.exe
+*.exe.config
+*.spec
 *.egg-info/
 *.log
 .DS_Store

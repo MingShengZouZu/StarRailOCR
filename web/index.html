@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>背包与体力扫描 - StarRail-OCR</title>
+  <link rel="icon" type="image/x-icon" href="assets/app.ico" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 极简标题栏：品牌 + 游戏状态 + 设置 + 窗口控制 -->
+    <header class="titlebar pywebview-drag-region">
+      <div class="tb-brand">
+        <img class="tb-logo" src="assets/app.svg" alt="StarRail-OCR" />
+        <span class="tb-title">StarRail-OCR</span>
+        <span class="tb-ver" id="tb-version">v0.2.0</span>
+      </div>
+
+      <div class="tb-pills">
+        <button class="pill" id="pill-game" title="点击重新检测游戏窗口">
+          <span class="dot" id="dot-game"></span>
+          <span id="txt-game">检测游戏中…</span>
+        </button>
+      </div>
+
+      <div class="tb-actions">
+        <button class="icon-btn" id="btn-settings" title="设置">⚙</button>
+        <div class="win-controls">
+          <button class="win-btn" id="win-min" title="最小化">─</button>
+          <button class="win-btn win-close" id="win-close" title="关闭">✕</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-wrap">
+      <!-- 权限提醒（仅非管理员运行时显示） -->
+      <div class="notice-bar" id="admin-notice" hidden>
+        <span class="notice-ico">⚠</span>
+        <span>当前未以管理员身份运行，若游戏无法响应操作，请右键以管理员身份启动。</span>
+      </div>
+
+      <!-- 核心引导与操作区 -->
+      <section class="card hero-card">
+        <div class="hero-top">
+          <div>
+            <h1 class="hero-title">背包与体力扫描</h1>
+            <p class="hero-desc">自动识别养成材料、信用点、开拓力、燃料与星琼。</p>
+          </div>
+          <div class="hotkey-badge" title="扫描中随时按下即可停止">
+            按 <code>F8</code> / <code>F12</code> 停止
+          </div>
+        </div>
+
+        <div class="guide-grid">
+          <div class="guide-step">
+            <span class="guide-num">1</span>
+            <div>
+              <div class="guide-t">打开游戏</div>
+              <div class="guide-d">停在主界面或背包页面即可</div>
+            </div>
+          </div>
+          <div class="guide-step">
+            <span class="guide-num">2</span>
+            <div>
+              <div class="guide-t">开始扫描</div>
+              <div class="guide-d">期间请勿移动鼠标或按键盘</div>
+            </div>
+          </div>
+          <div class="guide-step">
+            <span class="guide-num">3</span>
+            <div>
+              <div class="guide-t">自动保存</div>
+              <div class="guide-d">完成后自动更新到其他工具</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="control-row">
+          <div class="mode-group" role="radiogroup" aria-label="扫描范围">
+            <button class="mode-btn active" data-mode="full">背包 + 体力</button>
+            <button class="mode-btn" data-mode="bag">仅背包材料</button>
+            <button class="mode-btn" data-mode="stamina">仅体力燃料</button>
+          </div>
+
+          <button class="btn-primary btn-cta" id="btn-start">
+            <span id="btn-start-ico">✦</span>
+            <span id="btn-start-txt">一键开始扫描</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 进度区 -->
+      <section class="card progress-card">
+        <div class="progress-head">
+          <div class="card-title" id="progress-title">等待开始</div>
+          <button class="btn-link" id="btn-toggle-logs">查看日志 ▾</button>
+        </div>
+
+        <div class="stepper" id="stepper">
+          <div class="step-item" data-step="1"><span class="step-dot">1</span><span>进入背包</span></div>
+          <div class="step-line"></div>
+          <div class="step-item" data-step="2"><span class="step-dot">2</span><span>扫描背包</span></div>
+          <div class="step-line"></div>
+          <div class="step-item" data-step="3"><span class="step-dot">3</span><span>读取体力</span></div>
+          <div class="step-line"></div>
+          <div class="step-item" data-step="4"><span class="step-dot">4</span><span>保存数据</span></div>
+          <div class="step-line"></div>
+          <div class="step-item" data-step="5"><span class="step-dot">5</span><span>完成</span></div>
+        </div>
+
+        <pre class="log-box" id="log-box" hidden></pre>
+      </section>
+
+      <!-- 最近扫描结果 -->
+      <section class="card summary-card">
+        <div class="summary-head">
+          <div class="card-title">最近扫描结果</div>
+          <div class="summary-meta" id="summary-meta">暂无记录</div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-tile">
+            <div class="stat-label">当前开拓力</div>
+            <div class="stat-val gold" id="val-power">--</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">后备开拓力</div>
+            <div class="stat-val" id="val-reserved">--</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">燃料（等效体力）</div>
+            <div class="stat-val" id="val-fuel">--</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">可用总开拓力</div>
+            <div class="stat-val accent" id="val-total-power">--</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">星琼</div>
+            <div class="stat-val" id="val-jade">--</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">养成材料 / 信用点</div>
+            <div class="stat-val" id="val-bag">--</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 设置弹窗 -->
+    <div class="modal-mask" id="settings-modal" hidden>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-label="设置">
+        <div class="modal-head">
+          <div class="modal-title">设置</div>
+          <button class="icon-btn" id="btn-settings-close" title="关闭">✕</button>
+        </div>
+
+        <div class="modal-body">
+          <div class="setting-group">
+            <label class="setting-label" for="input-hub-root">共享数据目录</label>
+            <div class="setting-desc">与 MagicData、Calc、Toolbox 共用同一份背包和体力数据（建议选非 C 盘）。</div>
+            <div class="hub-input-row">
+              <input type="text" id="input-hub-root" placeholder="例如 D:\StarRailHubData" />
+              <button class="btn-ghost" id="btn-hub-browse">浏览…</button>
+              <button class="btn-primary btn-sm" id="btn-hub-save">保存</button>
+            </div>
+          </div>
+
+          <div class="setting-divider"></div>
+
+          <div class="setting-group setting-row">
+            <div>
+              <div class="setting-label">数据同步</div>
+              <div class="setting-desc" id="settings-sync-info">将上次扫描结果重新写入共享目录并推送到已打开的工具。</div>
+            </div>
+            <button class="btn-ghost" id="btn-resync">立即同步</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" hidden></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
