@@ -25,7 +25,10 @@
       </div>
 
       <div class="tb-actions">
-        <button class="icon-btn" id="btn-settings" title="设置">⚙</button>
+        <button class="icon-btn" id="btn-settings" title="设置">
+          <span>⚙</span>
+          <span class="update-dot" id="update-dot" hidden title="发现新版本"></span>
+        </button>
         <div class="win-controls">
           <button class="win-btn" id="win-min" title="最小化">─</button>
           <button class="win-btn win-close" id="win-close" title="关闭">✕</button>
@@ -175,6 +178,48 @@
               <div class="setting-desc" id="settings-sync-info">将上次扫描结果重新写入共享目录并推送到已打开的工具。</div>
             </div>
             <button class="btn-ghost" id="btn-resync">立即同步</button>
+          </div>
+
+          <div class="setting-divider"></div>
+
+          <!-- 应用本体更新（遵循 CONTRACT.md §5.4：独立态增量更新 + 可视化进度条；内嵌态自动避让） -->
+          <div class="setting-group" id="update-section">
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">应用更新 <span class="ver-tag" id="update-cur-ver">v0.2.1</span></div>
+                <div class="setting-desc" id="update-status-desc">非阻塞检查 GitHub Releases 最新版本，优先增量补丁更新。</div>
+              </div>
+              <div class="update-actions" id="update-actions">
+                <button class="btn-ghost" id="btn-check-update">检查更新</button>
+                <button class="btn-primary btn-sm" id="btn-apply-update" hidden>立即更新</button>
+              </div>
+            </div>
+
+            <div class="embedded-update-tip" id="embedded-update-tip" hidden>
+              当前由 <strong>StarRailToolbox</strong> 内嵌托管，应用本体更新请统一在 StarRailToolbox 中完成（内嵌态不执行原地重启，避免多标签页断连）。
+            </div>
+
+            <!-- 统一可视化下载进度组件（§5.4） -->
+            <div class="dl-progress" id="update-progress-box" hidden>
+              <div class="dl-head">
+                <span class="dl-stage" id="dl-stage-label">正在连接镜像源…</span>
+                <span class="dl-pct" id="dl-percent">0.0%</span>
+              </div>
+              <div class="dl-track">
+                <div class="dl-fill" id="dl-fill"></div>
+              </div>
+              <div class="dl-meta">
+                <span id="dl-bytes">-- / --</span>
+                <span id="dl-speed">--</span>
+                <span id="dl-mirror">--</span>
+              </div>
+              <div class="dl-err" id="dl-error" hidden></div>
+              <div class="dl-ops">
+                <button class="btn-ghost btn-xs" id="btn-update-cancel" hidden>取消</button>
+                <button class="btn-ghost btn-xs" id="btn-update-retry" hidden>切换镜像重试</button>
+                <a class="btn-link" id="link-release-page" href="https://github.com/MingShengZouZu/StarRailOCR/releases/latest" target="_blank" rel="noopener" hidden>前往下载完整包 ↗</a>
+              </div>
+            </div>
           </div>
         </div>
       </div>

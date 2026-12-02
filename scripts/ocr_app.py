@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import ctypes
+import io
 import json
 import os
 import re
@@ -23,6 +24,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -30,7 +32,7 @@ from typing import Any, Dict, List, Optional, Tuple
 ROOT = (
     Path(sys.executable).resolve().parent
     if getattr(sys, "frozen", False)
-    else Path(__file__).resolve().parent
+    else Path(__file__).resolve().parent.parent
 )
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -38,9 +40,24 @@ if str(ROOT) not in sys.path:
 from starrail_ocr import hub_core
 from starrail_ocr.overlay import ScanOverlay
 from starrail_ocr.sync_client import sync_inventory
+from starrail_ocr.updater import UpdateManager
 from starrail_ocr.window import GameWindow, is_admin as _is_admin
 
 APP_DIR = str(ROOT)
+
+
+def _read_module_version() -> str:
+    """以 module.json.version 为唯一运行态版本号真源（CONTRACT.md §6.1）。"""
+    for cand in (ROOT / "module.json", Path(getattr(sys, "_MEIPASS", ROOT)) / "module.json"):
+        if cand.is_file():
+            try:
+                data = json.loads(cand.read_text(encoding="utf-8"))
+                ver = str(data.get("version") or "").strip()
+                if ver:
+                    return ver
+            except Exception:
+                pass
+    return "0.2.1"
 
 
 def _resolve_web_dir() -> Path:
@@ -56,7 +73,8 @@ def _resolve_web_dir() -> Path:
 
 WEB_DIR = _resolve_web_dir()
 APP_ID = "ocr"
-APP_VERSION = "0.2.1"
+APP_VERSION = _read_module_version()
+LOG_MAX_BYTES = 2 * 1024 * 1024  # 2 MB 单文件轮转上限（CONTRACT.md §5.3）
 WINDOW_TITLE = "背包与体力扫描 - StarRailOCR"
 DEFAULT_PORT = 8733
 WIN_WIDTH = 720
@@ -93,13 +111,18 @@ def _safe_stdout() -> None:
 
 
 def _log_event(level: str, message: str, root: str = "") -> None:
-    """将运行与扫描事件追加写入 <dataRoot>/logs/ocr.log（对齐 CONTRACT.md §2.2）。"""
+    """将运行与扫描事件追加写入 <dataRoot>/logs/ocr.log（对齐 CONTRACT.md §2.2 & §5.3 轮转上限 ≤ 2 MB）。"""
     dr = root or hub_core.get_data_root()
     if not dr:
         return
     try:
         lp = hub_core.log_path(APP_ID, dr)
         os.makedirs(os.path.dirname(lp), exist_ok=True)
+        if os.path.isfile(lp) and os.path.getsize(lp) >= LOG_MAX_BYTES:
+            try:
+                os.replace(lp, lp + ".1")
+            except OSError:
+                pass
         ts = time.strftime("%Y-%m-%d %H:%M:%S")
         with open(lp, "a", encoding="utf-8") as f:
             f.write(f"[{ts}] [{level}] {message}\n")
@@ -323,7 +346,7 @@ class ScanController:
         if getattr(sys, "frozen", False):
             cmd = [sys.executable, "--_run-pipeline"]
         else:
-            cmd = [sys.executable, "-u", str(self.root_dir / "run_pipeline.py")]
+            cmd = [sys.executable, "-u", str(self.root_dir / "scripts" / "run_pipeline.py")]
         if mode == "bag":
             cmd.append("--skip-stamina")
         elif mode == "stamina":
@@ -402,12 +425,15 @@ class ScanController:
                     self.status_text = "已停止" if rc == 130 else "扫描未完成"
 
 
-def build_status_payload(controller: ScanController) -> Dict[str, Any]:
+def build_status_payload(controller: ScanController, *, embedded: bool = False) -> Dict[str, Any]:
     dr = hub_core.get_data_root()
     return {
         "ok": True,
+        "id": APP_ID,
         "app": APP_ID,
         "version": APP_VERSION,
+        "pid": os.getpid(),
+        "embedded": bool(embedded),
         "isAdmin": _is_admin(),
         "gameWindow": _detect_game_window(),
         "hub": {
@@ -472,7 +498,14 @@ def _is_allowed_origin(origin_or_referer: str) -> bool:
         return False
 
 
-def make_handler(controller: ScanController, web_dir: Path = WEB_DIR):
+def make_handler(
+    controller: ScanController,
+    web_dir: Path = WEB_DIR,
+    updater: Optional[UpdateManager] = None,
+    embedded_mode: bool = False,
+):
+    upd = updater or UpdateManager(controller.root_dir, APP_VERSION, embedded_only=embedded_mode)
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
             return
@@ -521,10 +554,16 @@ def make_handler(controller: ScanController, web_dir: Path = WEB_DIR):
             path = parsed.path
 
             if path == "/api/status":
-                self._send_json(200, build_status_payload(controller))
+                self._send_json(200, build_status_payload(controller, embedded=embedded_mode))
                 return
             if path == "/api/scan/state":
                 self._send_json(200, controller.snapshot())
+                return
+            if path == "/api/app/check-update":
+                self._send_json(200, upd.check_update())
+                return
+            if path == "/api/app/update-progress":
+                self._send_json(200, upd.snapshot())
                 return
 
             rel = "index.html" if path in ("/", "") else path.lstrip("/")
@@ -605,17 +644,50 @@ def make_handler(controller: ScanController, web_dir: Path = WEB_DIR):
                 self._send_json(200, {"ok": True, "message": msg, "result": res})
                 return
 
+            if path == "/api/app/update":
+                body = self._read_json()
+                req_embedded = bool(body.get("embedded")) or embedded_mode
+                rotate_mirror = bool(body.get("rotateMirror"))
+                ok, msg = upd.start_patch_update(rotate_mirror=rotate_mirror, embedded=req_embedded)
+                self._send_json(200 if ok else 409, {"ok": ok, "message": msg, "error": None if ok else msg})
+                return
+
+            if path == "/api/app/update-cancel":
+                upd.cancel()
+                self._send_json(200, {"ok": True})
+                return
+
             self._send_json(404, {"error": "not found"})
 
     return Handler
+
+
+def _probe_local_status(port: int, timeout: float = 0.6) -> Optional[Dict[str, Any]]:
+    """绕过系统代理探活本机端口的 /api/status（CONTRACT.md §4.3 & §5.3）。"""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(f"http://127.0.0.1:{port}/api/status", timeout=timeout) as resp:
+            if resp.status == 200:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+    return None
 
 
 def start_server(
     controller: ScanController,
     port: int = DEFAULT_PORT,
     web_dir: Path = WEB_DIR,
+    updater: Optional[UpdateManager] = None,
+    embedded_mode: bool = False,
 ) -> tuple[ThreadingHTTPServer, int]:
-    handler_cls = make_handler(controller, web_dir=web_dir)
+    handler_cls = make_handler(
+        controller,
+        web_dir=web_dir,
+        updater=updater,
+        embedded_mode=embedded_mode,
+    )
     for p in range(port, port + 20):
         try:
             srv = ThreadingHTTPServer(("127.0.0.1", p), handler_cls)
@@ -672,7 +744,7 @@ def _dispatch_internal_cli(argv: List[str]) -> Optional[int]:
     if not argv:
         return None
     if argv[0] == "--_run-pipeline":
-        import run_pipeline
+        from scripts import run_pipeline
 
         return int(run_pipeline.main(argv[1:]))
     if argv[0] == "--_run-step" and len(argv) >= 2:
@@ -685,6 +757,97 @@ def _dispatch_internal_cli(argv: List[str]) -> Optional[int]:
     return None
 
 
+def _smoke_dispatch_in_memory(handler_cls: Any, path: str) -> Tuple[int, bytes]:
+    """受限沙箱无法绑定回环端口时的内存级路由自检兜底。"""
+    raw_req = f"GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{DEFAULT_PORT}\r\nConnection: close\r\n\r\n".encode("utf-8")
+    rbuf = io.BytesIO(raw_req)
+    wbuf = io.BytesIO()
+
+    class _FakeSock:
+        def makefile(self, mode: str, *_args: Any, **_kwargs: Any):
+            return rbuf if "r" in mode else wbuf
+
+        def sendall(self, data: bytes) -> None:
+            wbuf.write(data)
+
+        def close(self) -> None:
+            pass
+
+    class _FakeSrv:
+        server_name = "127.0.0.1"
+        server_port = DEFAULT_PORT
+
+    handler_cls(_FakeSock(), ("127.0.0.1", 0), _FakeSrv())
+    raw = wbuf.getvalue()
+    head, _, body = raw.partition(b"\r\n\r\n")
+    status = int(head.splitlines()[0].decode("latin-1").split(" ", 2)[1])
+    return status, body
+
+
+def run_smoke_test(root_dir: Path = ROOT, web_dir: Path = WEB_DIR) -> int:
+    """无头启动自检（CONTRACT.md §5.3）：校验路由、静态资源、内置词典与基础依赖，通过后返回 0。"""
+    required_web = ("index.html", "style.css", "app.js", "assets/app.svg")
+    for rel in required_web:
+        p = web_dir / rel
+        if not p.is_file():
+            print(f"[StarRailOCR] smoke-test FAIL: 缺少静态资源 {p}", file=sys.stderr)
+            return 1
+
+    catalog_file = root_dir / "data" / "items_catalog.json"
+    if not catalog_file.is_file():
+        print(f"[StarRailOCR] smoke-test FAIL: 缺少内置材料词典 {catalog_file}", file=sys.stderr)
+        return 1
+
+    # 校验核心模块可正常导入
+    from starrail_ocr import catalog as _catalog  # noqa: F401
+    from starrail_ocr import hub_core as _hc  # noqa: F401
+    from starrail_ocr import updater as _upd  # noqa: F401
+
+    controller = ScanController(root_dir)
+    updater = UpdateManager(root_dir, APP_VERSION, embedded_only=True)
+    handler_cls = make_handler(controller, web_dir=web_dir, updater=updater, embedded_mode=True)
+
+    status_obj: Dict[str, Any] = {}
+    html_bytes = b""
+    try:
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), handler_cls)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(f"http://127.0.0.1:{port}/api/status", timeout=3.0) as resp:
+                assert resp.status == 200
+                status_obj = json.loads(resp.read().decode("utf-8"))
+            with opener.open(f"http://127.0.0.1:{port}/index.html", timeout=3.0) as resp:
+                assert resp.status == 200
+                html_bytes = resp.read()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+    except OSError:
+        # 沙箱环境禁用回环 socket 时，平滑降级为同进程 Handler 分发校验
+        code_s, body_s = _smoke_dispatch_in_memory(handler_cls, "/api/status")
+        if code_s != 200:
+            print(f"[StarRailOCR] smoke-test FAIL: /api/status HTTP {code_s}", file=sys.stderr)
+            return 1
+        status_obj = json.loads(body_s.decode("utf-8"))
+        code_h, html_bytes = _smoke_dispatch_in_memory(handler_cls, "/index.html")
+        if code_h != 200:
+            print(f"[StarRailOCR] smoke-test FAIL: /index.html HTTP {code_h}", file=sys.stderr)
+            return 1
+
+    if not status_obj.get("ok") or status_obj.get("id") != APP_ID or not status_obj.get("version"):
+        print(f"[StarRailOCR] smoke-test FAIL: /api/status 字段异常: {status_obj}", file=sys.stderr)
+        return 1
+    if b"StarRailOCR" not in html_bytes:
+        print("[StarRailOCR] smoke-test FAIL: index.html 内容异常", file=sys.stderr)
+        return 1
+
+    print(f"[StarRailOCR] smoke-test PASS (v{APP_VERSION}, id={APP_ID})", flush=True)
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     _safe_stdout()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
@@ -695,13 +858,29 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="StarRailOCR 独立桌面引导程序")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="本地 HTTP 端口（默认 8733）")
     ap.add_argument("--no-gui", action="store_true", help="仅启动本地 HTTP 服务，不打开桌面窗口")
+    ap.add_argument("--smoke-test", action="store_true", help="无头启动自检（校验路由、静态资源与依赖，通过退出 0）")
     args = ap.parse_args(raw_argv)
 
-    if not args.no_gui and _focus_existing_window():
-        return 0
+    if args.smoke_test:
+        return run_smoke_test(ROOT, WEB_DIR)
+
+    if not args.no_gui:
+        if _focus_existing_window():
+            return 0
+        # §5.3：默认端口已存在同模块实例时复用并尝试前置，防双开闪退
+        existing = _probe_local_status(args.port)
+        if existing and existing.get("id") == APP_ID and not existing.get("embedded"):
+            _focus_existing_window()
+            return 0
 
     controller = ScanController(ROOT)
-    srv, actual_port = start_server(controller, port=args.port)
+    updater = UpdateManager(ROOT, APP_VERSION, embedded_only=bool(args.no_gui))
+    srv, actual_port = start_server(
+        controller,
+        port=args.port,
+        updater=updater,
+        embedded_mode=bool(args.no_gui),
+    )
     base_url = f"http://127.0.0.1:{actual_port}"
 
     hub_root = hub_core.get_data_root()

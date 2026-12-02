@@ -14,9 +14,31 @@
   let isRunning = false;
   let logsVisible = false;
   let pollTimer = null;
+  let updatePollTimer = null;
   let toastTimer = null;
   let lastStatus = null;
+  let lastUpdateCheck = null;
   let promptedSetup = false;
+
+  function fmtBytes(n) {
+    const v = Number(n || 0);
+    if (v <= 0) return "--";
+    if (v < 1024) return `${v} B`;
+    if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
+    return `${(v / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function fmtSpeed(bps) {
+    const v = Number(bps || 0);
+    if (v <= 0) return "--";
+    if (v < 1024) return `${v} B/s`;
+    if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB/s`;
+    return `${(v / (1024 * 1024)).toFixed(2)} MB/s`;
+  }
+
+  function effectiveEmbedded() {
+    return Boolean(isEmbedded || lastStatus?.embedded);
+  }
 
   function showToast(msg) {
     const el = $("toast");
@@ -41,9 +63,135 @@
     return Number(n).toLocaleString("zh-CN");
   }
 
+  function applyEmbeddedUpdateGuard() {
+    const emb = effectiveEmbedded();
+    $("update-actions").hidden = emb;
+    $("embedded-update-tip").hidden = !emb;
+    if (emb) {
+      $("update-dot").hidden = true;
+      $("update-progress-box").hidden = true;
+      $("update-status-desc").textContent = "由 StarRailToolbox 统一管理版本与更新。";
+    }
+  }
+
+  function renderUpdateProgress(p) {
+    if (!p || p.stage === "idle") return;
+    $("update-progress-box").hidden = false;
+    $("dl-stage-label").textContent = p.stageLabel || p.stage;
+
+    const indeterminate =
+      p.stage === "connecting" ||
+      p.stage === "verifying" ||
+      p.stage === "extracting" ||
+      (p.stage === "downloading" && (!p.totalBytes || p.totalBytes <= 0));
+
+    const fill = $("dl-fill");
+    fill.classList.toggle("indeterminate", indeterminate);
+    const pct = Number(p.percent || 0);
+    if (!indeterminate) {
+      fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+      $("dl-percent").textContent = `${pct.toFixed(1)}%`;
+    } else {
+      $("dl-percent").textContent = p.stage === "connecting" ? "连接中" : (p.stage === "verifying" ? "校验中" : (p.stage === "extracting" ? "应用中" : "下载中"));
+    }
+
+    $("dl-bytes").textContent = p.totalBytes > 0
+      ? `${fmtBytes(p.downloadedBytes)} / ${fmtBytes(p.totalBytes)}`
+      : (p.downloadedBytes > 0 ? fmtBytes(p.downloadedBytes) : "-- / --");
+    $("dl-speed").textContent = p.stage === "downloading" ? fmtSpeed(p.speedBps) : "--";
+    $("dl-mirror").textContent = p.mirror || "--";
+
+    const errEl = $("dl-error");
+    if (p.error) {
+      errEl.textContent = p.error;
+      errEl.hidden = false;
+    } else {
+      errEl.hidden = true;
+    }
+
+    const active = ["connecting", "downloading", "verifying", "extracting"].includes(p.stage);
+    $("btn-update-cancel").hidden = !active;
+    $("btn-update-retry").hidden = p.stage !== "error";
+    const relLink = $("link-release-page");
+    if (p.releaseUrl) relLink.href = p.releaseUrl;
+    relLink.hidden = !(p.stage === "error" || (lastUpdateCheck && lastUpdateCheck.hasUpdate && !lastUpdateCheck.hasPatch));
+    $("btn-check-update").disabled = active;
+    $("btn-apply-update").disabled = active;
+  }
+
+  function startUpdatePoll() {
+    if (updatePollTimer) return;
+    updatePollTimer = setInterval(async () => {
+      try {
+        const p = await api("/api/app/update-progress");
+        renderUpdateProgress(p);
+        if (p.done || p.stage === "done" || p.stage === "error") {
+          clearInterval(updatePollTimer);
+          updatePollTimer = null;
+          if (p.done) {
+            $("update-dot").hidden = true;
+            showToast("更新已应用，请重启 StarRailOCR 生效");
+          }
+        }
+      } catch (_) {}
+    }, 250);
+  }
+
+  async function checkAppUpdate(silent = true) {
+    if (effectiveEmbedded()) return;
+    if (!silent) {
+      $("btn-check-update").disabled = true;
+      $("update-status-desc").textContent = "正在检查最新版本…";
+    }
+    try {
+      const info = await api("/api/app/check-update");
+      lastUpdateCheck = info;
+      if (!info.ok) {
+        if (!silent) $("update-status-desc").textContent = info.error || "检查更新失败";
+        return;
+      }
+      if (info.hasUpdate) {
+        $("update-dot").hidden = false;
+        $("update-status-desc").textContent = info.hasPatch
+          ? `发现新版本 v${info.latestVersion}（支持轻量增量更新）`
+          : `发现新版本 v${info.latestVersion}（需下载完整绿色包）`;
+        $("btn-apply-update").hidden = !info.hasPatch;
+        if (info.releaseUrl) $("link-release-page").href = info.releaseUrl;
+        $("link-release-page").hidden = Boolean(info.hasPatch);
+      } else {
+        $("update-dot").hidden = true;
+        $("btn-apply-update").hidden = true;
+        if (!silent) $("update-status-desc").textContent = `当前 v${info.currentVersion} 已是最新版本。`;
+      }
+    } catch (e) {
+      if (!silent) $("update-status-desc").textContent = "检查更新失败：" + e.message;
+    } finally {
+      if (!silent) $("btn-check-update").disabled = false;
+    }
+  }
+
+  async function triggerPatchUpdate(rotateMirror = false) {
+    if (effectiveEmbedded()) {
+      showToast("内嵌态请通过 StarRailToolbox 统一更新");
+      return;
+    }
+    try {
+      await api("/api/app/update", {
+        method: "POST",
+        body: JSON.stringify({ embedded: effectiveEmbedded(), rotateMirror }),
+      });
+      startUpdatePoll();
+      const p = await api("/api/app/update-progress");
+      renderUpdateProgress(p);
+    } catch (e) {
+      showToast(e.message || "启动更新失败");
+    }
+  }
+
   function openSettings() {
     const hub = lastStatus?.hub || {};
     $("input-hub-root").value = hub.dataRoot || hub.suggestedRoot || "";
+    if (lastStatus?.version) $("update-cur-ver").textContent = `v${lastStatus.version}`;
     const svcs = hub.services || {};
     const online = [];
     if (svcs.magicdata) online.push("StarRailMagicData");
@@ -51,6 +199,7 @@
     $("settings-sync-info").textContent = online.length
       ? `当前已检测到 ${online.join(" / ")} 在线，可立即同步上次结果。`
       : "将上次扫描结果重新写入共享目录并推送到已打开的工具。";
+    applyEmbeddedUpdateGuard();
     $("settings-modal").hidden = false;
   }
 
@@ -288,11 +437,29 @@
     }
   });
 
+  // 应用更新事件绑定（§5.4）
+  $("btn-check-update").addEventListener("click", () => checkAppUpdate(false));
+  $("btn-apply-update").addEventListener("click", () => triggerPatchUpdate(false));
+  $("btn-update-retry").addEventListener("click", () => triggerPatchUpdate(true));
+  $("btn-update-cancel").addEventListener("click", async () => {
+    try {
+      await api("/api/app/update-cancel", { method: "POST", body: JSON.stringify({}) });
+      showToast("已取消更新");
+    } catch (_) {}
+  });
+
   // 窗口控制
   $("win-min").addEventListener("click", () => window.pywebview?.api?.minimize?.());
   $("win-close").addEventListener("click", () => window.pywebview?.api?.close?.());
 
-  refreshAll();
+  applyEmbeddedUpdateGuard();
+  refreshAll().then(() => {
+    applyEmbeddedUpdateGuard();
+    // 独立态延迟异步检查更新，严禁阻塞首屏渲染（§4.3 & §5.4）
+    if (!effectiveEmbedded()) {
+      setTimeout(() => checkAppUpdate(true), 2500);
+    }
+  });
   setInterval(() => {
     if (!isRunning) api("/api/status").then(renderStatus).catch(() => {});
   }, 5000);

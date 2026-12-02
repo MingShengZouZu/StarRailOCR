@@ -33,7 +33,7 @@ EXE_CONFIG_XML = """<?xml version="1.0" encoding="utf-8"?>
 """
 
 HIDDEN_IMPORTS = [
-    "run_pipeline",
+    "scripts.run_pipeline",
     "scripts.step1_enter_bag",
     "scripts.step2_scan_bag",
     "scripts.step2b_scan_stamina",
@@ -101,7 +101,7 @@ def _zip_dir(src_dir: str, out_zip: str) -> None:
 def _build_patch_zip(out_zip: str) -> None:
     """构建轻量增量补丁包（仅含前端、脚本、轻 Hub 与静态数据，不含 EXE/_internal 运行时）。"""
     include_dirs = ("web", "data", "starrail_ocr", "scripts", "docs")
-    include_files = ("ocr_app.py", "run_pipeline.py", "module.json", "README.md", "requirements.txt", "LICENSE")
+    include_files = ("module.json", "README.md", "requirements.txt", "LICENSE")
     with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         for fn in include_files:
             full = os.path.join(ROOT, fn)
@@ -131,7 +131,7 @@ def main(argv=None) -> int:
     if not os.path.isfile(icon_ico):
         subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "make_icon.py")], check=True, cwd=ROOT)
 
-    entry = os.path.join(ROOT, "ocr_app.py")
+    entry = os.path.join(ROOT, "scripts", "ocr_app.py")
     web_dir = os.path.join(ROOT, "web")
     data_dir = os.path.join(ROOT, "data")
     mod_json = os.path.join(ROOT, "module.json")
@@ -229,6 +229,12 @@ def main(argv=None) -> int:
         patch_kb = os.path.getsize(patch_zip) / 1024
         print(f"已生成完整绿色发行包：{rel_zip} ({rel_mb:.2f} MB) + {os.path.basename(rel_sha)}", flush=True)
         print(f"已生成轻量增量补丁包：{patch_zip} ({patch_kb:.1f} KB) + {os.path.basename(patch_sha)}", flush=True)
+
+    # 保持根目录清洁：自动清理临时 build 目录（未生成 release zip 时一并清理 dist）
+    if os.path.isdir(work_dir):
+        shutil.rmtree(work_dir, ignore_errors=True)
+    if not args.release_zips and os.path.isdir(dist_dir):
+        shutil.rmtree(dist_dir, ignore_errors=True)
 
     return 0
 

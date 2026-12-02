@@ -97,12 +97,10 @@ flowchart TB
 
 ```text
 StarRailOCR/
-├── ocr_app.py                 # 独立桌面入口（pywebview + 本地 HTTP + --no-gui 内嵌支持）
-├── run_pipeline.py            # 五步解耦流水线总调度器
 ├── module.json                # StarRailToolbox 模块清单（v2）
 ├── web/                       # Design System v1 前端界面与统一图标
 ├── starrail_ocr/              # 核心识别库、轻 Hub 协议与穿透式提醒横幅
-├── scripts/                   # 独立步骤脚本、图标生成与双包 PyInstaller 打包脚本
+├── scripts/                   # 桌面入口（ocr_app.py）、流水线调度、步骤与打包脚本
 ├── data/                      # 内置 148 种养成材料词典与精简图标库
 ├── docs/screenshots/          # README 视觉预览截图
 └── tests/                     # 单元测试（背包 / 体力 / 多分辨率 / 轻 Hub / 安全基线）
@@ -111,11 +109,11 @@ StarRailOCR/
 ```powershell
 # 安装依赖并启动桌面端（或 --no-gui 纯服务模式）
 pip install -r requirements.txt
-python ocr_app.py
-python ocr_app.py --no-gui --port 8733
+python scripts/ocr_app.py
+python scripts/ocr_app.py --no-gui --port 8733
 
 # 命令行运行五步流水线（支持 --skip-enter / --skip-stamina / --stamina-only）
-python run_pipeline.py --mode fast
+python scripts/run_pipeline.py --mode fast
 
 # 运行全套单元测试与生态规范自动体检
 python -m pytest -q

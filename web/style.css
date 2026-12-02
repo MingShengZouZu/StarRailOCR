@@ -381,6 +381,70 @@ html.sr-embedded .win-controls {
 }
 .hub-input-row input:focus { outline: none; border-color: var(--sr-line-strong); }
 
+/* 顶栏设置图标星轨金点（非阻塞新版本提示，§5.4） */
+.icon-btn { position: relative; }
+.update-dot {
+  position: absolute; top: 4px; right: 4px;
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--sr-gold);
+  box-shadow: 0 0 8px rgba(228, 195, 120, 0.85);
+}
+
+/* 应用更新与内嵌态避让（§5.4） */
+.ver-tag {
+  margin-left: 6px; padding: 1px 6px; border-radius: var(--sr-radius-pill);
+  font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+  color: var(--sr-gold-hi); background: var(--sr-gold-soft);
+  border: 1px solid rgba(228, 195, 120, 0.28);
+}
+.update-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.embedded-update-tip {
+  margin-top: 4px; padding: 8px 10px; border-radius: var(--sr-radius-sm);
+  font-size: 12px; line-height: 1.5; color: var(--sr-txt-2);
+  background: var(--sr-tech-soft); border: 1px solid rgba(110, 168, 254, 0.28);
+}
+
+/* 统一可视化下载进度组件（§5.4：科技蓝→香槟金渐变 + tabular-nums + indeterminate） */
+.dl-progress {
+  margin-top: 6px; padding: 10px 12px; border-radius: var(--sr-radius-sm);
+  background: var(--sr-bg); border: 1px solid var(--sr-line);
+  display: flex; flex-direction: column; gap: 7px;
+}
+.dl-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 12.5px;
+}
+.dl-stage { color: var(--sr-txt); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-pct { color: var(--sr-gold-hi); font-weight: 700; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.dl-track {
+  position: relative; width: 100%; height: 7px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07); overflow: hidden;
+}
+.dl-fill {
+  height: 100%; width: 0%; border-radius: 999px;
+  background: linear-gradient(90deg, var(--sr-tech), var(--sr-gold));
+  transition: width 160ms var(--sr-ease-std);
+}
+.dl-fill.indeterminate {
+  width: 38% !important;
+  animation: sr-indeterminate 1.25s var(--sr-ease-std) infinite;
+}
+@keyframes sr-indeterminate {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(280%); }
+}
+.dl-meta {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 11.5px; color: var(--sr-dim); font-variant-numeric: tabular-nums;
+}
+.dl-err {
+  font-size: 12px; color: var(--sr-danger); line-height: 1.45;
+  padding: 6px 8px; border-radius: 6px;
+  background: var(--sr-danger-soft); border: 1px solid rgba(239, 111, 124, 0.3);
+}
+.dl-ops { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.btn-xs { padding: 4px 10px; font-size: 11.5px; }
+
 /* Toast */
 .toast {
   position: fixed; right: 18px; bottom: 18px; z-index: 60;

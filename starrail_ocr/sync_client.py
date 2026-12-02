@@ -85,8 +85,7 @@ def push_to_magicdata(
         if e.code == 404:
             return (
                 False,
-                f"本地服务已运行但尚未启用 /api/inventory 接口 (404)。"
-                f"请先按 integration/magicdata_patch_guide.md 升级接收接口。",
+                f"本地服务已运行但尚未启用 /api/inventory 接口 (404)，请确认目标模块已更新至最新版本。",
             )
         return False, f"回填失败 HTTP {e.code}: {err_body[:160]}"
     except urllib.error.URLError as e:

@@ -9,7 +9,7 @@ from typing import Tuple
 
 import pytest
 
-import ocr_app
+from scripts import ocr_app
 
 
 def _dispatch(
@@ -136,5 +136,73 @@ def test_log_event_writes_to_hub_logs(tmp_path: Path, monkeypatch: pytest.Monkey
     assert log_file.is_file()
     content = log_file.read_text(encoding="utf-8")
     assert "[INFO] 测试日志写入" in content
+
+
+def test_smoke_test_and_status_contract() -> None:
+    """§4.4 & §5.3：--smoke-test 退出码为 0 且 /api/status 返回标准探活字段。"""
+    rc = ocr_app.main(["--smoke-test"])
+    assert rc == 0
+
+    controller = ocr_app.ScanController(root_dir=ocr_app.ROOT)
+    handler_cls = ocr_app.make_handler(controller, web_dir=ocr_app.WEB_DIR, embedded_mode=True)
+    code, _, body = _dispatch(handler_cls, "GET", "/api/status")
+    assert code == 200
+    st = json.loads(body.decode("utf-8"))
+    assert st["ok"] is True
+    assert st["id"] == "ocr"
+    assert isinstance(st["version"], str) and st["version"]
+    assert isinstance(st["pid"], int) and st["pid"] > 0
+    assert st["embedded"] is True
+
+
+def test_update_progress_contract_and_embedded_guard(tmp_path: Path) -> None:
+    """§5.4：进度 JSON 契约字段完整；内嵌态严禁执行原地自更新。"""
+    controller = ocr_app.ScanController(root_dir=tmp_path)
+    handler_emb = ocr_app.make_handler(controller, web_dir=ocr_app.WEB_DIR, embedded_mode=True)
+
+    code_p, _, body_p = _dispatch(handler_emb, "GET", "/api/app/update-progress")
+    assert code_p == 200
+    prog = json.loads(body_p.decode("utf-8"))
+    for key in ("stage", "stageLabel", "percent", "downloadedBytes", "totalBytes", "speedBps", "mirror", "done", "error"):
+        assert key in prog
+
+    # 内嵌态发起更新应被 409 拒绝并提示由 StarRailToolbox 统一更新
+    code_u, _, body_u = _dispatch(handler_emb, "POST", "/api/app/update", b"{}", {"Origin": "http://127.0.0.1:8730"})
+    assert code_u == 409
+    res_u = json.loads(body_u.decode("utf-8"))
+    assert res_u["ok"] is False
+    assert "StarRailToolbox" in (res_u.get("message") or "")
+
+    # 即使后端处于独立态，若前端显式传 embedded=true 也应同样避让
+    handler_std = ocr_app.make_handler(controller, web_dir=ocr_app.WEB_DIR, embedded_mode=False)
+    code_u2, _, body_u2 = _dispatch(handler_std, "POST", "/api/app/update", json.dumps({"embedded": True}).encode("utf-8"))
+    assert code_u2 == 409
+    assert json.loads(body_u2.decode("utf-8"))["ok"] is False
+
+
+def test_apply_patch_zip_atomic_and_version_compare(tmp_path: Path) -> None:
+    """§5.4：增量补丁安全白名单覆盖且不影响用户目录，版本比较正确。"""
+    import zipfile
+    from starrail_ocr.updater import apply_patch_zip_atomic, is_newer_version
+
+    assert is_newer_version("0.2.2", "0.2.1") is True
+    assert is_newer_version("v1.0.0", "0.2.1") is True
+    assert is_newer_version("0.2.1", "0.2.1") is False
+    assert is_newer_version("0.2.0", "0.2.1") is False
+
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web" / "index.html").write_text("old", encoding="utf-8")
+
+    zpath = tmp_path / "patch.zip"
+    with zipfile.ZipFile(zpath, "w") as zf:
+        zf.writestr("web/index.html", "new-content")
+        zf.writestr("../escape.txt", "should-be-ignored")
+        zf.writestr("_internal/evil.dll", "should-be-ignored")
+
+    applied = apply_patch_zip_atomic(zpath, tmp_path)
+    assert applied == 1
+    assert (tmp_path / "web" / "index.html").read_text(encoding="utf-8") == "new-content"
+    assert not (tmp_path / "_internal").exists()
+
 
 
