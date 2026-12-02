@@ -1,4 +1,4 @@
-"""StarRail-OCR 桌面引导服务接口与控制器单元测试（纯内存，无套接字依赖）。"""
+"""StarRailOCR 桌面引导服务接口与控制器单元测试（纯内存，无套接字依赖）。"""
 
 from __future__ import annotations
 

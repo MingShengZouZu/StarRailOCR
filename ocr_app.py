@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""StarRail-OCR 独立桌面引导程序入口（遵循 StarRailHub ECOSYSTEM-SPEC v1.0）。
+"""StarRailOCR 独立桌面引导程序入口（遵循 StarRailCore/docs/CONTRACT.md v2.3.3）。
 
 特性：
-  - 统一家族视觉与桌面底座：本地轻量 HTTP + pywebview 独立无边框窗口（#0b0f1a 深空主题）；
+  - 统一家族视觉与桌面底座：本地轻量 HTTP + pywebview 独立无边框窗口（#080b14 深空主题）；
   - 零侵入冻结核心：扫描任务通过子进程调度既有 run_pipeline.py 五步流水线；
   - StarRailHub 生态互通：读取/配置 bootstrap.json，共享 user/inventory.json，自动发现 MagicData / Calc。
 """
@@ -93,7 +93,7 @@ def _safe_stdout() -> None:
 
 
 def _log_event(level: str, message: str, root: str = "") -> None:
-    """将运行与扫描事件追加写入 <dataRoot>/logs/ocr.log（对齐 ECOSYSTEM-SPEC §2.2）。"""
+    """将运行与扫描事件追加写入 <dataRoot>/logs/ocr.log（对齐 CONTRACT.md §2.2）。"""
     dr = root or hub_core.get_data_root()
     if not dr:
         return
@@ -692,7 +692,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if internal_rc is not None:
         return internal_rc
 
-    ap = argparse.ArgumentParser(description="StarRail-OCR 独立桌面引导程序")
+    ap = argparse.ArgumentParser(description="StarRailOCR 独立桌面引导程序")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="本地 HTTP 端口（默认 8733）")
     ap.add_argument("--no-gui", action="store_true", help="仅启动本地 HTTP 服务，不打开桌面窗口")
     args = ap.parse_args(raw_argv)
@@ -707,7 +707,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     hub_root = hub_core.get_data_root()
     if hub_root:
         hub_core.register_service(APP_ID, base_url, version=APP_VERSION, root=hub_root)
-        _log_event("INFO", f"StarRail-OCR v{APP_VERSION} 启动 ({base_url})", root=hub_root)
+        _log_event("INFO", f"StarRailOCR v{APP_VERSION} 启动 ({base_url})", root=hub_root)
 
     try:
         if args.no_gui:
@@ -760,7 +760,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         controller.stop()
         srv.shutdown()
         if hub_root:
-            _log_event("INFO", "StarRail-OCR 退出", root=hub_root)
+            _log_event("INFO", "StarRailOCR 退出", root=hub_root)
             hub_core.unregister_service(APP_ID, root=hub_root)
 
 

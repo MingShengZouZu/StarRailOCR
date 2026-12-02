@@ -293,7 +293,7 @@ class ScanOverlay:
 
             ex_style = WS_EX_TOPMOST | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
             hwnd = user32.CreateWindowExW(
-                ex_style, cls_name, "StarRail-OCR Scanning", WS_POPUP,
+                ex_style, cls_name, "StarRailOCR Scanning", WS_POPUP,
                 x, y, win_w, win_h, None, None, hinst, None,
             )
             if not hwnd:
