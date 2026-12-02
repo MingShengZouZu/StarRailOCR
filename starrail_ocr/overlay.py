@@ -235,14 +235,14 @@ class ScanOverlay:
                     ps = PAINTSTRUCT()
                     hdc = user32.BeginPaint(hwnd, ctypes.byref(ps))
                     if hdc:
-                        bg_brush = gdi32.CreateSolidBrush(_rgb(15, 20, 36))
-                        border_pen = gdi32.CreatePen(PS_SOLID, max(2, int(2.5 * scale)), _rgb(242, 201, 125))
+                        bg_brush = gdi32.CreateSolidBrush(_rgb(12, 16, 29))
+                        border_pen = gdi32.CreatePen(PS_SOLID, max(2, int(2.5 * scale)), _rgb(228, 195, 120))
                         old_b = gdi32.SelectObject(hdc, bg_brush)
                         old_p = gdi32.SelectObject(hdc, border_pen)
                         gdi32.RoundRect(hdc, 1, 1, win_w - 1, win_h - 1, radius, radius)
 
-                        # 顶部星穹紫光带装饰
-                        bar_brush = gdi32.CreateSolidBrush(_rgb(139, 123, 255))
+                        # 顶部科技蓝光带装饰（Design System v1 --sr-tech）
+                        bar_brush = gdi32.CreateSolidBrush(_rgb(110, 168, 254))
                         bar_rc = wintypes.RECT(int(24 * scale), int(3 * scale), win_w - int(24 * scale), int(7 * scale))
                         user32.FillRect(hdc, ctypes.byref(bar_rc), bar_brush)
                         gdi32.DeleteObject(bar_brush)

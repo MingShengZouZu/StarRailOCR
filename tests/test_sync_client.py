@@ -26,14 +26,14 @@ def test_save_and_push_inventory(tmp_path):
         def __exit__(self, *args):
             return False
 
-    def _fake_urlopen(req, timeout=5.0):
+    def _fake_open(self_opener, req, timeout=5.0):
         captured["url"] = req.full_url
         captured["method"] = req.get_method()
         captured["headers"] = dict(req.header_items())
         captured["body"] = json.loads(req.data.decode("utf-8"))
         return _FakeResp()
 
-    with patch("urllib.request.urlopen", side_effect=_fake_urlopen):
+    with patch("urllib.request.OpenerDirector.open", new=_fake_open):
         ok, msg = push_to_magicdata(items, base_url="http://127.0.0.1:8731")
 
     assert ok is True, msg

@@ -16,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -55,13 +56,13 @@ def _resolve_web_dir() -> Path:
 
 WEB_DIR = _resolve_web_dir()
 APP_ID = "ocr"
-APP_VERSION = "0.2.0"
-WINDOW_TITLE = "背包与体力扫描 - StarRail-OCR"
+APP_VERSION = "0.2.1"
+WINDOW_TITLE = "背包与体力扫描 - StarRailOCR"
 DEFAULT_PORT = 8733
 WIN_WIDTH = 720
-WIN_HEIGHT = 575
-WIN_MIN_SIZE = (660, 520)
-BG_COLOR = "#0b0f1a"
+WIN_HEIGHT = 600
+WIN_MIN_SIZE = (660, 540)
+BG_COLOR = "#080b14"
 
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -404,6 +405,7 @@ class ScanController:
 def build_status_payload(controller: ScanController) -> Dict[str, Any]:
     dr = hub_core.get_data_root()
     return {
+        "ok": True,
         "app": APP_ID,
         "version": APP_VERSION,
         "isAdmin": _is_admin(),
@@ -411,12 +413,63 @@ def build_status_payload(controller: ScanController) -> Dict[str, Any]:
         "hub": {
             "configured": bool(dr),
             "dataRoot": dr,
+            "dataDir": hub_core.get_data_dir(root=dr),
             "suggestedRoot": hub_core.default_suggested_root(APP_DIR),
             "services": hub_core.discover_services(root=dr) if dr else {},
+            "core": hub_core.get_core_status(root=dr),
         },
         "running": controller.running,
         "lastSummary": load_last_summary(controller.root_dir),
     }
+
+
+def _native_pick_folder(initial_dir: str = "") -> str:
+    """跨独立窗口与 Toolbox 内嵌态可用的原生目录选择器（不依赖 window.pywebview，§5.1）。"""
+    if os.name != "nt":
+        return ""
+    init = initial_dir if initial_dir and os.path.isdir(initial_dir) else ""
+    init_escaped = init.replace("'", "''")
+    ps_script = (
+        "Add-Type -AssemblyName System.Windows.Forms; "
+        "$d = New-Object System.Windows.Forms.FolderBrowserDialog; "
+        "$d.Description = '选择 StarRailHub 共享数据目录'; "
+        "$d.ShowNewFolderButton = $true; "
+        + (f"$d.SelectedPath = '{init_escaped}'; " if init_escaped else "")
+        + "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }"
+    )
+    try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=flags,
+            timeout=120,
+        )
+        return (res.stdout or "").strip()
+    except Exception:
+        return ""
+
+
+def _is_loopback_host(host_header: str) -> bool:
+    raw = (host_header or "").strip().lower()
+    if not raw:
+        return False
+    host = raw.split(":", 1)[0]
+    return host in ("127.0.0.1", "localhost")
+
+
+def _is_allowed_origin(origin_or_referer: str) -> bool:
+    raw = (origin_or_referer or "").strip()
+    if not raw:
+        return True
+    try:
+        u = urllib.parse.urlparse(raw)
+        return u.scheme in ("http", "https") and (u.hostname or "").lower() in ("127.0.0.1", "localhost")
+    except Exception:
+        return False
 
 
 def make_handler(controller: ScanController, web_dir: Path = WEB_DIR):
@@ -432,6 +485,25 @@ def make_handler(controller: ScanController, web_dir: Path = WEB_DIR):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(raw)
+
+        def _check_write_security(self) -> bool:
+            """遵循 CONTRACT.md §4.2：校验 Host / Origin / Content-Type，防止跨站 CSRF 与 DNS Rebinding。"""
+            if not _is_loopback_host(self.headers.get("Host", "")):
+                self._send_json(403, {"error": "forbidden host"})
+                return False
+            origin = self.headers.get("Origin", "")
+            referer = self.headers.get("Referer", "")
+            if origin and not _is_allowed_origin(origin):
+                self._send_json(403, {"error": "forbidden origin"})
+                return False
+            if not origin and referer and not _is_allowed_origin(referer):
+                self._send_json(403, {"error": "forbidden referer"})
+                return False
+            ctype = (self.headers.get("Content-Type") or "").lower()
+            if "application/json" not in ctype:
+                self._send_json(415, {"error": "Content-Type must be application/json"})
+                return False
+            return True
 
         def _read_json(self) -> Dict[str, Any]:
             n = int(self.headers.get("Content-Length") or 0)
@@ -475,8 +547,17 @@ def make_handler(controller: ScanController, web_dir: Path = WEB_DIR):
             self.wfile.write(data)
 
         def do_POST(self) -> None:
+            if not self._check_write_security():
+                return
+
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
+
+            if path == "/api/dialog/pick-folder":
+                body = self._read_json()
+                picked = _native_pick_folder(str(body.get("initialDir") or ""))
+                self._send_json(200, {"ok": True, "path": picked})
+                return
 
             if path == "/api/hub/root":
                 body = self._read_json()
@@ -630,12 +711,26 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     try:
         if args.no_gui:
-            print(f"[StarRail-OCR] 服务已启动: {base_url}", flush=True)
+            stop_ev = threading.Event()
+
+            def _on_sig(_signum, _frame):
+                stop_ev.set()
+
+            for sig_name in ("SIGTERM", "SIGINT"):
+                sig = getattr(signal, sig_name, None)
+                if sig is not None:
+                    try:
+                        signal.signal(sig, _on_sig)
+                    except Exception:
+                        pass
+
+            print(f"[StarRailOCR] 服务已启动: {base_url}", flush=True)
             try:
-                while True:
-                    time.sleep(1.0)
+                while not stop_ev.is_set():
+                    stop_ev.wait(0.5)
             except KeyboardInterrupt:
-                return 0
+                pass
+            return 0
 
         _ensure_dotnet_remote_sources_config()
         _ensure_pythonnet_ascii_path()

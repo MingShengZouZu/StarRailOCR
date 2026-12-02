@@ -95,9 +95,54 @@ def test_catalog_auto_reads_shared_data_json(tmp_path: Path, monkeypatch: pytest
 def test_build_inventory_payload_dual_stamina_keys() -> None:
     payload = build_inventory_payload(
         {"2": 100},
-        stamina={"power": 120, "powerMax": 300, "reservedPower": 50},
+        stamina={"power": 120, "reservedPower": 50},
     )
     assert payload["stamina"]["current"] == 120
+    assert payload["stamina"]["powerMax"] == 300
     assert payload["stamina"]["max"] == 300
     assert payload["stamina"]["reserve"] == 50
     assert payload["stamina"]["power"] == 120
+
+
+def test_forward_lossless_merge_and_starrail_data_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    hub_root = tmp_path / "HubMerge"
+    custom_data = tmp_path / "CustomDataDir"
+    custom_data.mkdir(parents=True, exist_ok=True)
+    (custom_data / "data.json").write_text(json.dumps({"items": {}}), encoding="utf-8")
+    (custom_data / "manifest.json").write_text(
+        json.dumps({"schema": "starrail-core-v1", "version": "1.4.1", "packs": {"core-meta": {"version": "1.4.1"}}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("STARRAIL_HUB_HOME", str(hub_root))
+    monkeypatch.setenv("STARRAIL_DATA_DIR", str(custom_data))
+
+    assert hub_core.get_data_dir() == str(custom_data.resolve())
+    core_st = hub_core.get_core_status()
+    assert core_st["manifestPresent"] is True
+    assert core_st["packs"]["core-meta"]["installed"] is True
+    assert core_st["packs"]["icons-common"]["installed"] is False
+
+    # 预写入含未知顶层扩展域与未知 stamina 扩展字段的旧 inventory.json
+    inv_file = Path(hub_core.inventory_path(str(hub_root)))
+    inv_file.parent.mkdir(parents=True, exist_ok=True)
+    inv_file.write_text(
+        json.dumps(
+            {
+                "schema": "starrail-inventory-v1",
+                "rev": 5,
+                "characters": {"1001": {"level": 80}},
+                "items": {"2": 10},
+                "stamina": {"power": 100, "customField": "keep-me", "stellarJade": 1600},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    updated = hub_core.write_shared_inventory(items={"2": 999}, stamina={"power": 210, "reservedPower": 500})
+    assert updated is not None
+    assert updated["rev"] == 6
+    assert updated["characters"] == {"1001": {"level": 80}}
+    assert updated["stamina"]["customField"] == "keep-me"
+    assert updated["stamina"]["stellarJade"] == 1600
+    assert updated["stamina"]["powerMax"] == 300
+

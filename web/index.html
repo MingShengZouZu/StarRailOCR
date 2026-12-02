@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>背包与体力扫描 - StarRail-OCR</title>
+  <title>背包与体力扫描 - StarRailOCR</title>
   <link rel="icon" type="image/x-icon" href="assets/app.ico" />
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -12,9 +12,9 @@
     <!-- 极简标题栏：品牌 + 游戏状态 + 设置 + 窗口控制 -->
     <header class="titlebar pywebview-drag-region">
       <div class="tb-brand">
-        <img class="tb-logo" src="assets/app.svg" alt="StarRail-OCR" />
-        <span class="tb-title">StarRail-OCR</span>
-        <span class="tb-ver" id="tb-version">v0.2.0</span>
+        <img class="tb-logo" src="assets/app.svg" alt="StarRailOCR" />
+        <span class="tb-title">StarRailOCR</span>
+        <span class="tb-ver" id="tb-version">v0.2.1</span>
       </div>
 
       <div class="tb-pills">
@@ -134,7 +134,7 @@
           </div>
           <div class="stat-tile">
             <div class="stat-label">可用总开拓力</div>
-            <div class="stat-val accent" id="val-total-power">--</div>
+            <div class="stat-val tech" id="val-total-power">--</div>
           </div>
           <div class="stat-tile">
             <div class="stat-label">星琼</div>
@@ -159,7 +159,7 @@
         <div class="modal-body">
           <div class="setting-group">
             <label class="setting-label" for="input-hub-root">共享数据目录</label>
-            <div class="setting-desc">与 MagicData、Calc、Toolbox 共用同一份背包和体力数据（建议选非 C 盘）。</div>
+            <div class="setting-desc">与 StarRailMagicData、StarRailCalc、StarRailToolbox 共用同一份背包和体力数据（建议选非 C 盘）。</div>
             <div class="hub-input-row">
               <input type="text" id="input-hub-root" placeholder="例如 D:\StarRailHubData" />
               <button class="btn-ghost" id="btn-hub-browse">浏览…</button>

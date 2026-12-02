@@ -72,8 +72,10 @@ def push_to_magicdata(
             "X-SR-Request": "1",
         },
     )
+    # 遵循 CONTRACT.md §4.3：本地回环请求强制绕过系统代理，防止 Clash/v2ray 劫持
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with opener.open(req, timeout=timeout) as resp:
             body = resp.read().decode("utf-8", errors="replace")
             if 200 <= resp.status < 300:
                 return True, f"已自动回填至 {url}，状态 {resp.status}: {body[:160]}"

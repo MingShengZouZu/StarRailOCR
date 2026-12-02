@@ -1,6 +1,15 @@
 (() => {
   const $ = (id) => document.getElementById(id);
 
+  // 检测 Toolbox 内嵌态（CONTRACT.md §5.1 & §8.3）
+  const isEmbedded = new URLSearchParams(location.search).get("embedded") === "1" || window.self !== window.top;
+  if (isEmbedded) {
+    document.documentElement.classList.add("sr-embedded");
+    document.querySelector(".titlebar")?.classList.remove("pywebview-drag-region");
+  } else {
+    document.body.classList.add("desktop-frameless");
+  }
+
   let currentMode = "full";
   let isRunning = false;
   let logsVisible = false;
@@ -37,8 +46,8 @@
     $("input-hub-root").value = hub.dataRoot || hub.suggestedRoot || "";
     const svcs = hub.services || {};
     const online = [];
-    if (svcs.magicdata) online.push("MagicData");
-    if (svcs.calc) online.push("Calc");
+    if (svcs.magicdata) online.push("StarRailMagicData");
+    if (svcs.calc) online.push("StarRailCalc");
     $("settings-sync-info").textContent = online.length
       ? `当前已检测到 ${online.join(" / ")} 在线，可立即同步上次结果。`
       : "将上次扫描结果重新写入共享目录并推送到已打开的工具。";
@@ -241,12 +250,13 @@
 
   $("btn-hub-browse").addEventListener("click", async () => {
     try {
-      if (window.pywebview?.api?.pick_folder) {
-        const picked = await window.pywebview.api.pick_folder($("input-hub-root").value || "");
-        if (picked) $("input-hub-root").value = picked;
-      } else {
-        showToast("请在输入框中填写目录路径");
-      }
+      const initialDir = $("input-hub-root").value.trim();
+      // 遵循 CONTRACT.md §5.1：不强依赖 window.pywebview，统一走本地后端原生目录对话框
+      const res = await api("/api/dialog/pick-folder", {
+        method: "POST",
+        body: JSON.stringify({ initialDir }),
+      });
+      if (res.path) $("input-hub-root").value = res.path;
     } catch (e) {
       showToast("打开目录选择器失败：" + e.message);
     }

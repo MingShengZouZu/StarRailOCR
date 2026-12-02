@@ -1,9 +1,10 @@
-"""StarRailHub 生态共享数据目录与轻 Core 定位器（遵循 ECOSYSTEM-SPEC v1.0）。
+"""StarRailHub 生态共享数据目录与轻 Hub 协议（遵循 CONTRACT.md v2.3）。
 
-定位优先级：
-1. 环境变量 STARRAIL_HUB_HOME（最高优先级，用于开发/测试隔离）
-2. C 盘门牌号指针 %LOCALAPPDATA%\\StarRailHub\\bootstrap.json（~100 B）
-3. 未配置时返回空字符串，由桌面端引导选择，或由 CLI 模式回退本地输出。
+定位优先级（§2.1）：
+1. 环境变量 STARRAIL_DATA_DIR（仅覆盖底库数据目录 <dataDir>，最高优先级）
+2. 环境变量 STARRAIL_HUB_HOME（覆盖生态总目录 <dataRoot>，此时 <dataDir> = <STARRAIL_HUB_HOME>/data）
+3. C 盘门牌号指针 %LOCALAPPDATA%\\StarRailHub\\bootstrap.json（~100 B）
+4. 未配置时返回空字符串，由桌面端引导选择，或由 CLI 模式回退本地输出。
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from typing import Any, Dict, Optional
 
 BOOTSTRAP_SCHEMA = "starrail-hub-bootstrap-v1"
 INVENTORY_SCHEMA = "starrail-inventory-v1"
+CORE_SCHEMA = "starrail-core-v1"
 
 
 def bootstrap_dir() -> str:
@@ -34,7 +36,7 @@ def bootstrap_path() -> str:
 
 
 def get_data_root() -> str:
-    """解析当前生效的生态共享数据根目录；若尚未初始化则返回空字符串。"""
+    """解析当前生效的生态共享总目录 <dataRoot>；若尚未初始化则返回空字符串。"""
     env = (os.environ.get("STARRAIL_HUB_HOME") or "").strip()
     if env:
         return os.path.abspath(os.path.expanduser(env))
@@ -49,6 +51,15 @@ def get_data_root() -> str:
         except Exception:
             pass
     return ""
+
+
+def get_data_dir(root: str = "") -> str:
+    """解析底库数据目录 <dataDir>（STARRAIL_DATA_DIR 最高优先级 -> <dataRoot>/data）。"""
+    env_data = (os.environ.get("STARRAIL_DATA_DIR") or "").strip()
+    if env_data:
+        return os.path.abspath(os.path.expanduser(env_data))
+    dr = root or get_data_root()
+    return os.path.join(dr, "data") if dr else ""
 
 
 def needs_bootstrap() -> bool:
@@ -96,12 +107,58 @@ def inventory_path(root: str) -> str:
 
 
 def get_shared_data_json(root: str = "") -> Optional[Path]:
-    """返回共享目录 <dataRoot>/data/data.json（存在时）。"""
-    dr = root or get_data_root()
-    if not dr:
+    """返回共享底库 <dataDir>/data.json（存在时）。"""
+    dd = get_data_dir(root=root)
+    if not dd:
         return None
-    p = Path(data_dir(dr)) / "data.json"
+    p = Path(dd) / "data.json"
     return p if p.is_file() else None
+
+
+def _dir_non_empty(path: Path) -> bool:
+    try:
+        return path.is_dir() and any(path.iterdir())
+    except OSError:
+        return False
+
+
+def get_core_status(root: str = "") -> Dict[str, Any]:
+    """检测 StarRailCore 三层分包就绪状态（校验 manifest.json 与磁盘目录非空，§4.1）。"""
+    dd = get_data_dir(root=root)
+    if not dd:
+        return {"dataDir": "", "manifestPresent": False, "version": "", "packs": {}}
+    base = Path(dd)
+    mf = base / "manifest.json"
+    manifest: Dict[str, Any] = {}
+    if mf.is_file():
+        try:
+            loaded = json.loads(mf.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                manifest = loaded
+        except Exception:
+            manifest = {}
+
+    packs_meta = manifest.get("packs") if isinstance(manifest.get("packs"), dict) else {}
+    disk_checks = {
+        "core-meta": (base / "data.json").is_file(),
+        "icons-common": _dir_non_empty(base / "assets" / "icon"),
+        "art-hd": _dir_non_empty(base / "assets" / "image"),
+    }
+    packs_status: Dict[str, Dict[str, Any]] = {}
+    for pid, on_disk in disk_checks.items():
+        entry = packs_meta.get(pid) if isinstance(packs_meta.get(pid), dict) else None
+        packs_status[pid] = {
+            "installed": bool(on_disk),
+            "inManifest": entry is not None,
+            "version": str(entry.get("version") or "") if entry else "",
+        }
+    return {
+        "dataDir": dd,
+        "manifestPresent": bool(manifest),
+        "schema": str(manifest.get("schema") or ""),
+        "version": str(manifest.get("version") or ""),
+        "packs": packs_status,
+    }
 
 
 def ensure_layout(root: str) -> str:
@@ -263,44 +320,54 @@ def unregister_service(app_id: str, root: str = "", pid: Optional[int] = None) -
         return False
 
 
-def normalize_stamina(stamina: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """统一体力字段，同时兼容 StarRailOCR 详细字段与 ECOSYSTEM-SPEC v1.0 规范字段。"""
-    if not isinstance(stamina, dict) or not stamina:
-        return None
-    out = dict(stamina)
+def normalize_stamina(
+    stamina: Optional[Dict[str, Any]],
+    base: Optional[Dict[str, Any]] = None,
+) -> Optional[Dict[str, Any]]:
+    """统一体力字段并前向无损保留扩展字段（§4.1，powerMax 默认 300）。
 
-    power = out.get("power", out.get("current"))
-    power_max = out.get("powerMax", out.get("max"))
-    reserved = out.get("reservedPower", out.get("reserve"))
-    fuel = out.get("fuel")
+    - 实装标准字段：power / powerMax / reservedPower / fuel / fuelPowerValue / totalAvailablePower / stellarJade
+    - 同时保留旧别名 current / max / reserve 以兼容旧版本读取方。
+    """
+    merged: Dict[str, Any] = {}
+    if isinstance(base, dict):
+        merged.update(base)
+    if isinstance(stamina, dict):
+        merged.update(stamina)
+    if not merged:
+        return None
+
+    power = merged.get("power", merged.get("current"))
+    power_max = merged.get("powerMax", merged.get("max"))
+    reserved = merged.get("reservedPower", merged.get("reserve"))
+    fuel = merged.get("fuel")
 
     if power is not None:
         p = int(power)
-        out["power"] = p
-        out["current"] = p
+        merged["power"] = p
+        merged["current"] = p
     if power_max is not None:
         pm = int(power_max)
-        out["powerMax"] = pm
-        out["max"] = pm
+        merged["powerMax"] = pm
+        merged["max"] = pm
+    elif power is not None:
+        merged["powerMax"] = 300
+        merged["max"] = 300
     if reserved is not None:
         rv = int(reserved)
-        out["reservedPower"] = rv
-        out["reserve"] = rv
+        merged["reservedPower"] = rv
+        merged["reserve"] = rv
     if fuel is not None:
         fl = int(fuel)
-        out["fuel"] = fl
-        out.setdefault("fuelPowerValue", fl * 60)
-    if (
-        "totalAvailablePower" not in out
-        and out.get("power") is not None
-        and out.get("reservedPower") is not None
-    ):
-        out["totalAvailablePower"] = (
-            int(out["power"])
-            + int(out["reservedPower"])
-            + int(out.get("fuelPowerValue") or 0)
+        merged["fuel"] = fl
+        merged["fuelPowerValue"] = fl * 60
+    if merged.get("power") is not None and merged.get("reservedPower") is not None:
+        merged["totalAvailablePower"] = (
+            int(merged["power"])
+            + int(merged["reservedPower"])
+            + int(merged.get("fuelPowerValue") or 0)
         )
-    return out
+    return merged
 
 
 def read_shared_inventory(root: str = "") -> Optional[Dict[str, Any]]:
@@ -322,12 +389,12 @@ def read_shared_inventory(root: str = "") -> Optional[Dict[str, Any]]:
 def write_shared_inventory(
     items: Optional[Dict[str, int]] = None,
     stamina: Optional[Dict[str, Any]] = None,
-    source: str = "StarRailOCR",
+    source: str = "ocr",
     root: str = "",
 ) -> Optional[Dict[str, Any]]:
-    """原子写入 <dataRoot>/user/inventory.json，并递增乐观锁版本号 rev。
+    """前向无损原子写入 <dataRoot>/user/inventory.json，并递增乐观锁版本号 rev（§4.1）。
 
-    若 items 为 None（例如仅扫描体力模式），保留已有共享库存中的 items 字段。
+    保留旧文件中的未知顶层扩展域（如 characters/lightCones/relics）及 stamina 扩展字段。
     """
     dr = root or get_data_root()
     if not dr:
@@ -347,16 +414,21 @@ def write_shared_inventory(
         raw_prev = existing.get("items") if isinstance(existing.get("items"), dict) else {}
         clean_items = {str(k): int(v) for k, v in raw_prev.items()}
 
-    norm_stamina = normalize_stamina(stamina) if stamina is not None else normalize_stamina(existing.get("stamina"))
+    prev_stamina = existing.get("stamina") if isinstance(existing.get("stamina"), dict) else None
+    norm_stamina = normalize_stamina(stamina, base=prev_stamina)
 
-    payload: Dict[str, Any] = {
-        "schema": INVENTORY_SCHEMA,
-        "rev": prev_rev + 1,
-        "updatedAt": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
-        "source": source,
-        "count": len(clean_items),
-        "items": clean_items,
-    }
+    # 前向无损合并：保留既有未知顶层字段
+    payload: Dict[str, Any] = dict(existing)
+    payload.update(
+        {
+            "schema": INVENTORY_SCHEMA,
+            "rev": prev_rev + 1,
+            "updatedAt": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
+            "source": source,
+            "count": len(clean_items),
+            "items": clean_items,
+        }
+    )
     if norm_stamina:
         payload["stamina"] = norm_stamina
 

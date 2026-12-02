@@ -12,14 +12,21 @@ import pytest
 import ocr_app
 
 
-def _dispatch(handler_cls, method: str, path: str, body: bytes = b"") -> Tuple[int, dict, bytes]:
+def _dispatch(
+    handler_cls,
+    method: str,
+    path: str,
+    body: bytes = b"",
+    extra_headers: dict | None = None,
+) -> Tuple[int, dict, bytes]:
     """直接驱动 BaseHTTPRequestHandler 处理单次 HTTP 请求，无需绑定本地端口。"""
-    raw_req = (
-        f"{method} {path} HTTP/1.1\r\n"
-        f"Host: 127.0.0.1\r\n"
-        f"Content-Length: {len(body)}\r\n"
-        f"\r\n"
-    ).encode("utf-8") + body
+    hdrs = {"Host": "127.0.0.1:8733", "Content-Length": str(len(body))}
+    if method in ("POST", "PUT", "DELETE"):
+        hdrs["Content-Type"] = "application/json; charset=utf-8"
+    if extra_headers:
+        hdrs.update(extra_headers)
+    hdr_block = "".join(f"{k}: {v}\r\n" for k, v in hdrs.items())
+    raw_req = f"{method} {path} HTTP/1.1\r\n{hdr_block}\r\n".encode("utf-8") + body
 
     wfile = io.BytesIO()
 
@@ -68,7 +75,7 @@ def test_ocr_app_http_endpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     html = body.decode("utf-8")
     assert code == 200
     assert "text/html" in headers.get("content-type", "")
-    assert "StarRail-OCR" in html
+    assert "StarRailOCR" in html
     assert "一键开始扫描" in html
 
     # 2. 静态 CSS / JS / SVG
@@ -78,31 +85,33 @@ def test_ocr_app_http_endpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         assert mime_part in h.get("content-type", "")
         assert len(b) > 0
 
-    # 3. 状态接口
+    # 3. 状态接口（§4.4 须含 ok 与 version）
     code, _, body = _dispatch(handler_cls, "GET", "/api/status")
     assert code == 200
     st = json.loads(body.decode("utf-8"))
+    assert st["ok"] is True
     assert st["app"] == "ocr"
     assert st["hub"]["configured"] is True
+    assert "core" in st["hub"]
     assert st["lastSummary"]["inventory"]["count"] == 2
     assert st["lastSummary"]["inventory"]["credits"] == 500000
     assert st["lastSummary"]["stamina"]["totalAvailablePower"] == 900
 
-    # 4. 扫描状态接口
-    code, _, body = _dispatch(handler_cls, "GET", "/api/scan/state")
-    assert code == 200
-    sc = json.loads(body.decode("utf-8"))
-    assert sc["running"] is False
-    assert sc["stepStates"]["1"] == "pending"
-
-    # 5. 手动同步接口（应原子写入共享存档，且不要求 MagicData 在线）
+    # 4. §4.2 写接口安全基线校验（Host / Origin / Content-Type）
+    c_bad_host, _, _ = _dispatch(handler_cls, "POST", "/api/sync", b"{}", {"Host": "evil.example.com"})
+    assert c_bad_host == 403
+    c_bad_origin, _, _ = _dispatch(handler_cls, "POST", "/api/sync", b"{}", {"Origin": "https://evil.example.com"})
+    assert c_bad_origin == 403
+    c_bad_ct, _, _ = _dispatch(handler_cls, "POST", "/api/sync", b"{}", {"Content-Type": "text/plain"})
+    assert c_bad_ct == 415
+    # 允许 Toolbox 宿主 127.0.0.1:8730 发起同机内嵌请求
     monkeypatch.setattr(
         ocr_app,
         "sync_inventory",
         lambda items=None, stamina=None: ocr_app.hub_core.write_shared_inventory(items=items, stamina=stamina)
         and {"sharedWritten": True, "sharedRev": 1, "dataRoot": str(hub_root), "pushes": []},
     )
-    code, _, body = _dispatch(handler_cls, "POST", "/api/sync", b"{}")
+    code, _, body = _dispatch(handler_cls, "POST", "/api/sync", b"{}", {"Origin": "http://127.0.0.1:8730"})
     assert code == 200
     res = json.loads(body.decode("utf-8"))
     assert res["ok"] is True
