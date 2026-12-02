@@ -205,4 +205,41 @@ def test_apply_patch_zip_atomic_and_version_compare(tmp_path: Path) -> None:
     assert not (tmp_path / "_internal").exists()
 
 
+def test_open_url_whitelist_and_no_target_blank(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """§8.6：外链跳转必须经后端白名单 webbrowser.open，前端严禁残留 target=\"_blank\"。"""
+    opened: list[str] = []
+    monkeypatch.setattr(ocr_app.webbrowser, "open", lambda u: opened.append(u) or True)
+
+    controller = ocr_app.ScanController(root_dir=tmp_path)
+    handler_cls = ocr_app.make_handler(controller, web_dir=ocr_app.WEB_DIR)
+
+    # 非白名单 URL 拒绝
+    c_bad, _, _ = _dispatch(
+        handler_cls,
+        "POST",
+        "/api/open-url",
+        json.dumps({"url": "https://evil.example.com/phish"}).encode("utf-8"),
+    )
+    assert c_bad == 400
+    assert opened == []
+
+    # 官方 GitHub URL 放行
+    ok_url = "https://github.com/MingShengZouZu/StarRailOCR/releases/latest"
+    c_ok, _, body_ok = _dispatch(
+        handler_cls,
+        "POST",
+        "/api/open-url",
+        json.dumps({"url": ok_url}).encode("utf-8"),
+    )
+    assert c_ok == 200
+    assert json.loads(body_ok.decode("utf-8"))["ok"] is True
+    assert opened == [ok_url]
+
+    # 前端零 target="_blank" 且包含单行资源胶囊条
+    html_text = (ocr_app.WEB_DIR / "index.html").read_text(encoding="utf-8")
+    assert 'target="_blank"' not in html_text
+    assert 'id="resource-strip"' in html_text
+
+
+
 

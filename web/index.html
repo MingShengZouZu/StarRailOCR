@@ -93,6 +93,36 @@
         </div>
       </section>
 
+      <!-- 星穹资源状态胶囊条（§8.6：34px 单行轻量胶囊，采集端展示完整 4 项资源） -->
+      <section class="resource-strip" id="resource-strip" title="暂无扫描记录">
+        <div class="res-items">
+          <span class="res-item" title="当前开拓力">
+            <span class="res-ico">⚡</span>
+            <span class="res-k">开拓力</span>
+            <span class="res-v gold" id="val-power">--</span>
+          </span>
+          <span class="res-sep"></span>
+          <span class="res-item" title="后备开拓力">
+            <span class="res-ico">🔋</span>
+            <span class="res-k">后备</span>
+            <span class="res-v" id="val-reserved">--</span>
+          </span>
+          <span class="res-sep"></span>
+          <span class="res-item" title="燃料数量">
+            <span class="res-ico">⛽</span>
+            <span class="res-k">燃料</span>
+            <span class="res-v" id="val-fuel">--</span>
+          </span>
+          <span class="res-sep"></span>
+          <span class="res-item" title="星琼">
+            <span class="res-ico">✦</span>
+            <span class="res-k">星琼</span>
+            <span class="res-v tech" id="val-jade">--</span>
+          </span>
+        </div>
+        <div class="res-meta" id="val-bag">暂无记录</div>
+      </section>
+
       <!-- 进度区 -->
       <section class="card progress-card">
         <div class="progress-head">
@@ -114,80 +144,23 @@
 
         <pre class="log-box" id="log-box" hidden></pre>
       </section>
-
-      <!-- 最近扫描结果 -->
-      <section class="card summary-card">
-        <div class="summary-head">
-          <div class="card-title">最近扫描结果</div>
-          <div class="summary-meta" id="summary-meta">暂无记录</div>
-        </div>
-
-        <div class="stats-grid">
-          <div class="stat-tile">
-            <div class="stat-label">当前开拓力</div>
-            <div class="stat-val gold" id="val-power">--</div>
-          </div>
-          <div class="stat-tile">
-            <div class="stat-label">后备开拓力</div>
-            <div class="stat-val" id="val-reserved">--</div>
-          </div>
-          <div class="stat-tile">
-            <div class="stat-label">燃料（等效体力）</div>
-            <div class="stat-val" id="val-fuel">--</div>
-          </div>
-          <div class="stat-tile">
-            <div class="stat-label">可用总开拓力</div>
-            <div class="stat-val tech" id="val-total-power">--</div>
-          </div>
-          <div class="stat-tile">
-            <div class="stat-label">星琼</div>
-            <div class="stat-val" id="val-jade">--</div>
-          </div>
-          <div class="stat-tile">
-            <div class="stat-label">养成材料 / 信用点</div>
-            <div class="stat-val" id="val-bag">--</div>
-          </div>
-        </div>
-      </section>
     </main>
 
-    <!-- 设置弹窗 -->
+    <!-- 极简双卡片设置与更新弹窗（§8.6） -->
     <div class="modal-mask" id="settings-modal" hidden>
-      <div class="modal-card" role="dialog" aria-modal="true" aria-label="设置">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-label="设置与更新">
         <div class="modal-head">
-          <div class="modal-title">设置</div>
+          <div class="modal-title">设置与更新</div>
           <button class="icon-btn" id="btn-settings-close" title="关闭">✕</button>
         </div>
 
         <div class="modal-body">
-          <div class="setting-group">
-            <label class="setting-label" for="input-hub-root">共享数据目录</label>
-            <div class="setting-desc">与 StarRailMagicData、StarRailCalc、StarRailToolbox 共用同一份背包和体力数据（建议选非 C 盘）。</div>
-            <div class="hub-input-row">
-              <input type="text" id="input-hub-root" placeholder="例如 D:\StarRailHubData" />
-              <button class="btn-ghost" id="btn-hub-browse">浏览…</button>
-              <button class="btn-primary btn-sm" id="btn-hub-save">保存</button>
-            </div>
-          </div>
-
-          <div class="setting-divider"></div>
-
-          <div class="setting-group setting-row">
-            <div>
-              <div class="setting-label">数据同步</div>
-              <div class="setting-desc" id="settings-sync-info">将上次扫描结果重新写入共享目录并推送到已打开的工具。</div>
-            </div>
-            <button class="btn-ghost" id="btn-resync">立即同步</button>
-          </div>
-
-          <div class="setting-divider"></div>
-
-          <!-- 应用本体更新（遵循 CONTRACT.md §5.4：独立态增量更新 + 可视化进度条；内嵌态自动避让） -->
-          <div class="setting-group" id="update-section">
+          <!-- 卡片 ①：软件本体与轻量增量更新（§5.4 & §8.6） -->
+          <div class="setting-card" id="update-section">
             <div class="setting-row">
               <div>
-                <div class="setting-label">应用更新 <span class="ver-tag" id="update-cur-ver">v0.2.1</span></div>
-                <div class="setting-desc" id="update-status-desc">非阻塞检查 GitHub Releases 最新版本，优先增量补丁更新。</div>
+                <div class="setting-label">软件本体 <span class="ver-tag" id="update-cur-ver">v0.2.1</span></div>
+                <div class="setting-desc" id="update-status-desc">非阻塞检查最新版本，优先轻量增量补丁更新。</div>
               </div>
               <div class="update-actions" id="update-actions">
                 <button class="btn-ghost" id="btn-check-update">检查更新</button>
@@ -217,8 +190,27 @@
               <div class="dl-ops">
                 <button class="btn-ghost btn-xs" id="btn-update-cancel" hidden>取消</button>
                 <button class="btn-ghost btn-xs" id="btn-update-retry" hidden>切换镜像重试</button>
-                <a class="btn-link" id="link-release-page" href="https://github.com/MingShengZouZu/StarRailOCR/releases/latest" target="_blank" rel="noopener" hidden>前往下载完整包 ↗</a>
+                <button class="btn-link" id="btn-open-release" hidden>前往下载完整包 ↗</button>
               </div>
+            </div>
+          </div>
+
+          <!-- 卡片 ②：StarRailCore 底库状态、共享目录与数据同步（§8.6） -->
+          <div class="setting-card">
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">
+                  共享目录与底库
+                  <span class="core-badge" id="core-meta-badge">内置词典</span>
+                </div>
+                <div class="setting-desc" id="settings-sync-info">与生态内其他模块共享背包与开拓力数据（建议选非 C 盘）。</div>
+              </div>
+              <button class="btn-ghost" id="btn-resync">立即同步</button>
+            </div>
+            <div class="hub-input-row">
+              <input type="text" id="input-hub-root" placeholder="例如 D:\StarRailHubData" />
+              <button class="btn-ghost" id="btn-hub-browse">浏览…</button>
+              <button class="btn-primary btn-sm" id="btn-hub-save">保存</button>
             </div>
           </div>
         </div>

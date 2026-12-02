@@ -18,6 +18,7 @@
   let toastTimer = null;
   let lastStatus = null;
   let lastUpdateCheck = null;
+  let releasePageUrl = "https://github.com/MingShengZouZu/StarRailOCR/releases/latest";
   let promptedSetup = false;
 
   function fmtBytes(n) {
@@ -112,9 +113,8 @@
     const active = ["connecting", "downloading", "verifying", "extracting"].includes(p.stage);
     $("btn-update-cancel").hidden = !active;
     $("btn-update-retry").hidden = p.stage !== "error";
-    const relLink = $("link-release-page");
-    if (p.releaseUrl) relLink.href = p.releaseUrl;
-    relLink.hidden = !(p.stage === "error" || (lastUpdateCheck && lastUpdateCheck.hasUpdate && !lastUpdateCheck.hasPatch));
+    if (p.releaseUrl) releasePageUrl = p.releaseUrl;
+    $("btn-open-release").hidden = !(p.stage === "error" || (lastUpdateCheck && lastUpdateCheck.hasUpdate && !lastUpdateCheck.hasPatch));
     $("btn-check-update").disabled = active;
     $("btn-apply-update").disabled = active;
   }
@@ -156,11 +156,12 @@
           ? `发现新版本 v${info.latestVersion}（支持轻量增量更新）`
           : `发现新版本 v${info.latestVersion}（需下载完整绿色包）`;
         $("btn-apply-update").hidden = !info.hasPatch;
-        if (info.releaseUrl) $("link-release-page").href = info.releaseUrl;
-        $("link-release-page").hidden = Boolean(info.hasPatch);
+        if (info.releaseUrl) releasePageUrl = info.releaseUrl;
+        $("btn-open-release").hidden = Boolean(info.hasPatch);
       } else {
         $("update-dot").hidden = true;
         $("btn-apply-update").hidden = true;
+        $("btn-open-release").hidden = true;
         if (!silent) $("update-status-desc").textContent = `当前 v${info.currentVersion} 已是最新版本。`;
       }
     } catch (e) {
@@ -192,13 +193,26 @@
     const hub = lastStatus?.hub || {};
     $("input-hub-root").value = hub.dataRoot || hub.suggestedRoot || "";
     if (lastStatus?.version) $("update-cur-ver").textContent = `v${lastStatus.version}`;
+
+    // §8.6 卡片 ②：展示 StarRailCore 底库版本与 core-meta 就绪徽章
+    const core = hub.core || {};
+    const badge = $("core-meta-badge");
+    const hasCoreMeta = Boolean(core.packs?.["core-meta"] || core.hasCoreMeta);
+    if (hasCoreMeta) {
+      badge.textContent = core.version ? `Core v${core.version} · core-meta ✓` : "core-meta ✓";
+      badge.classList.add("ok");
+    } else {
+      badge.textContent = "内置词典（Core 可选）";
+      badge.classList.remove("ok");
+    }
+
     const svcs = hub.services || {};
     const online = [];
     if (svcs.magicdata) online.push("StarRailMagicData");
     if (svcs.calc) online.push("StarRailCalc");
     $("settings-sync-info").textContent = online.length
-      ? `当前已检测到 ${online.join(" / ")} 在线，可立即同步上次结果。`
-      : "将上次扫描结果重新写入共享目录并推送到已打开的工具。";
+      ? `已检测到 ${online.join(" / ")} 在线，可立即同步上次结果。`
+      : "与生态内其他模块共享背包与开拓力数据（建议选非 C 盘）。";
     applyEmbeddedUpdateGuard();
     $("settings-modal").hidden = false;
   }
@@ -237,30 +251,32 @@
     if (!sum) return;
     const st = sum.stamina || null;
     const inv = sum.inventory || null;
+    const tips = [];
 
     if (st && st.power !== undefined) {
-      $("val-power").textContent = `${st.power} / ${st.powerMax ?? 300}`;
-      $("val-reserved").textContent = fmtNum(st.reservedPower);
+      const pMax = st.powerMax ?? 300;
       const fuel = st.fuel ?? 0;
       const fuelVal = st.fuelPowerValue ?? fuel * 60;
-      $("val-fuel").textContent = `${fuel}（+${fmtNum(fuelVal)}）`;
-      $("val-total-power").textContent = fmtNum(st.totalAvailablePower);
+      $("val-power").textContent = `${st.power}/${pMax}`;
+      $("val-reserved").textContent = fmtNum(st.reservedPower);
+      $("val-fuel").textContent = `${fuel}`;
       $("val-jade").textContent = st.stellarJade !== undefined && st.stellarJade !== null
         ? fmtNum(st.stellarJade)
         : "--";
+      tips.push(`折合可用总开拓力：${fmtNum(st.totalAvailablePower)}（含燃料 +${fmtNum(fuelVal)}）`);
     }
 
     if (inv && inv.count !== undefined) {
       const creditText = inv.credits !== null && inv.credits !== undefined
         ? fmtNum(inv.credits)
         : "--";
-      $("val-bag").textContent = `${inv.count} 种 / ${creditText}`;
+      $("val-bag").textContent = `${inv.count} 种 · ${creditText}`;
+      tips.push(`养成材料 ${inv.count} 种 / 信用点 ${creditText}`);
     }
 
     const ts = inv?.updatedAt || st?.updatedAt;
-    $("summary-meta").textContent = ts
-      ? `更新于 ${ts.replace("T", " ").slice(0, 16)}`
-      : "暂无记录";
+    if (ts) tips.unshift(`上次 OCR 扫描：${ts.replace("T", " ").slice(0, 16)}`);
+    $("resource-strip").title = tips.length ? tips.join("\n") : "暂无扫描记录";
   }
 
   function renderScanState(s) {
@@ -437,7 +453,7 @@
     }
   });
 
-  // 应用更新事件绑定（§5.4）
+  // 应用更新事件绑定（§5.4 & §8.6：禁止 WebView2 使用 target="_blank"，统一经后端 webbrowser.open）
   $("btn-check-update").addEventListener("click", () => checkAppUpdate(false));
   $("btn-apply-update").addEventListener("click", () => triggerPatchUpdate(false));
   $("btn-update-retry").addEventListener("click", () => triggerPatchUpdate(true));
@@ -446,6 +462,13 @@
       await api("/api/app/update-cancel", { method: "POST", body: JSON.stringify({}) });
       showToast("已取消更新");
     } catch (_) {}
+  });
+  $("btn-open-release").addEventListener("click", async () => {
+    try {
+      await api("/api/open-url", { method: "POST", body: JSON.stringify({ url: releasePageUrl }) });
+    } catch (e) {
+      showToast("打开下载页失败：" + e.message);
+    }
   });
 
   // 窗口控制

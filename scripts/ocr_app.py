@@ -25,6 +25,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -498,6 +499,19 @@ def _is_allowed_origin(origin_or_referer: str) -> bool:
         return False
 
 
+def _is_allowed_external_url(url: str) -> bool:
+    """§8.6：经后端 webbrowser.open() 打开外链时的安全白名单（防任意 URL 注入）。"""
+    try:
+        u = urllib.parse.urlparse(url)
+        return (
+            u.scheme == "https"
+            and (u.hostname or "").lower() == "github.com"
+            and u.path.startswith("/MingShengZouZu/")
+        )
+    except Exception:
+        return False
+
+
 def make_handler(
     controller: ScanController,
     web_dir: Path = WEB_DIR,
@@ -655,6 +669,19 @@ def make_handler(
             if path == "/api/app/update-cancel":
                 upd.cancel()
                 self._send_json(200, {"ok": True})
+                return
+
+            if path == "/api/open-url":
+                body = self._read_json()
+                raw_url = str(body.get("url") or "").strip()
+                if not _is_allowed_external_url(raw_url):
+                    self._send_json(400, {"ok": False, "error": "仅允许打开 StarRailHub 官方 GitHub 链接"})
+                    return
+                try:
+                    webbrowser.open(raw_url)
+                    self._send_json(200, {"ok": True})
+                except Exception as e:
+                    self._send_json(500, {"ok": False, "error": f"打开浏览器失败：{e}"})
                 return
 
             self._send_json(404, {"error": "not found"})
