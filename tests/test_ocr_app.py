@@ -235,10 +235,12 @@ def test_open_url_whitelist_and_no_target_blank(tmp_path: Path, monkeypatch: pyt
     assert json.loads(body_ok.decode("utf-8"))["ok"] is True
     assert opened == [ok_url]
 
-    # 前端零 target="_blank" 且包含单行资源胶囊条
+    # 前端零 target="_blank"、零系统彩色 Emoji 且包含单行资源胶囊条
     html_text = (ocr_app.WEB_DIR / "index.html").read_text(encoding="utf-8")
     assert 'target="_blank"' not in html_text
     assert 'id="resource-strip"' in html_text
+    for emoji in ("⚡", "🔋", "⛽", "💎", "🔥", "📦", "⚠"):
+        assert emoji not in html_text
 
 
 

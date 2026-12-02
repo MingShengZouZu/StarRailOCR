@@ -579,6 +579,24 @@ def make_handler(
             if path == "/api/app/update-progress":
                 self._send_json(200, upd.snapshot())
                 return
+            if path.startswith("/api/core-icon/") and path.endswith(".png"):
+                icon_name = path.rsplit("/", 1)[-1]
+                stem = icon_name[:-4]
+                if stem.isdigit():
+                    data_dir = hub_core.get_data_dir()
+                    if data_dir:
+                        icon_file = (Path(data_dir) / "assets" / "icon" / "item" / icon_name).resolve()
+                        if icon_file.is_file():
+                            raw_img = icon_file.read_bytes()
+                            self.send_response(200)
+                            self.send_header("Content-Type", "image/png")
+                            self.send_header("Content-Length", str(len(raw_img)))
+                            self.send_header("Cache-Control", "public, max-age=3600")
+                            self.end_headers()
+                            self.wfile.write(raw_img)
+                            return
+                self._send_json(404, {"error": "icon not found"})
+                return
 
             rel = "index.html" if path in ("/", "") else path.lstrip("/")
             target = (web_dir / rel).resolve()

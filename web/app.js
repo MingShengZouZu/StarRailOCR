@@ -257,7 +257,8 @@
       const pMax = st.powerMax ?? 300;
       const fuel = st.fuel ?? 0;
       const fuelVal = st.fuelPowerValue ?? fuel * 60;
-      $("val-power").textContent = `${st.power}/${pMax}`;
+      $("val-power").textContent = `${st.power}`;
+      $("val-power-max").textContent = `/${pMax}`;
       $("val-reserved").textContent = fmtNum(st.reservedPower);
       $("val-fuel").textContent = `${fuel}`;
       $("val-jade").textContent = st.stellarJade !== undefined && st.stellarJade !== null
@@ -475,6 +476,22 @@
   $("win-min").addEventListener("click", () => window.pywebview?.api?.minimize?.());
   $("win-close").addEventListener("click", () => window.pywebview?.api?.close?.());
 
+  function hydrateCoreResourceIcons() {
+    // §8.6 图标两级标准：优先尝试加载 StarRailCore 底库原版图标，缺失时静默保留内置 16×16 单色线性 SVG
+    document.querySelectorAll(".res-ico[data-core-icon]").forEach((slot) => {
+      const iconId = slot.dataset.coreIcon;
+      if (!iconId) return;
+      const img = new Image();
+      img.alt = "";
+      img.onload = () => {
+        slot.innerHTML = "";
+        slot.appendChild(img);
+      };
+      img.src = `/api/core-icon/${encodeURIComponent(iconId)}.png`;
+    });
+  }
+
+  hydrateCoreResourceIcons();
   applyEmbeddedUpdateGuard();
   refreshAll().then(() => {
     applyEmbeddedUpdateGuard();

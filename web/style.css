@@ -326,18 +326,20 @@ html.sr-embedded .win-controls {
   white-space: pre-wrap; word-break: break-all; user-select: text;
 }
 
-/* 星穹资源状态胶囊条（§8.6：34px 单行轻量胶囊，半透明暗底 + 1px 细金描边） */
+/* 星穹资源状态胶囊条（§8.6：32px 一体式低对比度毛玻璃微胶囊 + 16×16 单色线性 SVG / 底库原版图标） */
+.notice-svg { flex-shrink: 0; color: var(--sr-warn); }
 .resource-strip {
-  height: 34px;
+  height: 32px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   padding: 0 13px;
   border-radius: var(--sr-radius-pill);
-  background: var(--sr-surface);
-  border: 1px solid var(--sr-line);
-  font-size: 12.5px;
+  background: rgba(15, 20, 33, 0.65);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(228, 195, 120, 0.14);
+  font-size: 12px;
   flex-shrink: 0;
 }
 .res-items {
@@ -349,22 +351,42 @@ html.sr-embedded .win-controls {
 .res-item {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   white-space: nowrap;
 }
-.res-ico { font-size: 12px; opacity: 0.9; }
+.res-ico {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--sr-dim);
+  flex-shrink: 0;
+}
+.res-ico.gold { color: var(--sr-gold); }
+.res-ico.tech { color: var(--sr-tech); }
+.res-ico img {
+  width: 17px;
+  height: 17px;
+  object-fit: contain;
+  display: block;
+}
 .res-k { color: var(--sr-dim); font-size: 11.5px; }
 .res-v {
-  font-weight: 700;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--sr-txt);
 }
-.res-v.gold { color: var(--sr-gold-hi); }
-.res-v.tech { color: var(--sr-tech); }
+.res-unit {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--sr-dim);
+  margin-left: -3px;
+}
 .res-sep {
   width: 1px;
   height: 12px;
-  background: var(--sr-line);
+  background: rgba(228, 195, 120, 0.14);
   flex-shrink: 0;
 }
 .res-meta {
